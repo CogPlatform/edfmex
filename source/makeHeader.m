@@ -10,7 +10,7 @@ function makeHeader(prepare, compile)
 % If compile is set to true, makeHeader will attempt to compile the edfmex
 % for you.
 
-%     Copyright (C) 2009  Christopher K. Kovach, 2015 Christopher K. Kovach & Jonas Knöll
+%     Copyright (C) 2009  Christopher K. Kovach, 2015 Christopher K. Kovach & Jonas Knï¿½ll
 % 
 %     This program is free software: you can redistribute it and/or modify
 %     it under the terms of the GNU Affero General Public License as published by
@@ -43,13 +43,21 @@ elseif ispc
     APIName='edfapi64';
     OSCompileOptions={['-L' APIDir],['-l' APIName]};
 elseif isunix
-    error('Please add the default paths for unix...')
+    %> Linux (SR Research SDK installed from apt.sr-research.com)
+    Headers=fullfile(fileparts(mfilename('fullpath')),'headers');
+    APIDir='/usr/lib/x86_64-linux-gnu';
+    APIName='edfapi';
+    OSCompileOptions={['-L' APIDir],['-l' APIName]};
 end
 
 if prepare
-    loadlibrary([APIDir filesep APIName],[Headers filesep 'edf.h']);
-    edfapi_version = calllib(APIName,'edf_get_version');
-    unloadlibrary(APIName);
+    %> the SDK installs libedfapi.so; loadlibrary wants the full file
+    %> name. EDFAPI_VERSION can be supplied by the caller (see
+    %> buildEdfmex.m) to avoid loadlibrary, which is deprecated.
+    edfapi_version = getenv('EDFAPI_VERSION');
+    if isempty(edfapi_version)
+        edfapi_version = getEdfApiVersion(APIDir, APIName, Headers);
+    end
 
 
     %RecTypes contains information about which structure type definitions to
@@ -264,12 +272,10 @@ if prepare
             fprintf(fid,'\n\t\tcase %s:',reccodes{j});
         end
 
-        if strcmp(rectype{i},'IOEVENT')
-            %The data in FEVENT is actually relevant, just call both
-            fprintf(fid,'\n\t\t\treturn mxFEVENTappend()+mx%sappend();',rectype{i});
-        else
-            fprintf(fid,'\n\t\t\treturn mx%sappend();',rectype{i});
-        end
+        %> IO events (button/input) belong in IOEVENT only: the shipped
+        %> edfmex puts them nowhere else, and duplicating them here adds
+        %> 100+ entries to FEVENT that carry no gaze data
+        fprintf(fid,'\n\t\t\treturn mx%sappend();',rectype{i});
     end
 
     fprintf(fid,'\n\t}\n\n\treturn 0;');
@@ -473,3 +479,43 @@ for i = 1:length(c)
         end
     end
 end
+
+
+function v = getEdfApiVersion(APIDir, APIName, Headers)
+%> Read the EDF API version string the compiled mex compares against at run
+%> time (edf_get_version). loadlibrary registers a library under the name of
+%> the file it loads (libedfapi), not under APIName, so it is given an alias;
+%> if that fails the banner embedded in the library is read instead.
+	v = '';
+	libFile = '';
+	cand = {[APIDir filesep 'lib' APIName '.so'], ...
+		[APIDir filesep APIName '.so'], [APIDir filesep APIName], ...
+		[APIDir filesep APIName '.dylib'], [APIDir filesep APIName '.dll']};
+	for i = 1:numel(cand)
+		if exist(cand{i},'file') == 2; libFile = cand{i}; break; end
+	end
+	if ~isempty(libFile)
+		try
+			loadlibrary(libFile,[Headers filesep 'edf.h'],'alias',APIName);
+			v = calllib(APIName,'edf_get_version');
+			unloadlibrary(APIName);
+		catch
+			try, unloadlibrary(APIName); catch, end
+			v = '';
+		end
+	end
+	if isempty(v) && isunix && ~isempty(libFile)
+		[st, txt] = system(sprintf('strings "%s" 2>/dev/null | grep -m1 standalone', libFile));
+		if st == 0; v = strtrim(txt); end
+	end
+	if isempty(v) && isunix
+		[st, txt] = system('edf2asc 2>&1');
+		tok = regexp(txt,'version\s+([0-9][^\n]*)','tokens','once');
+		if st == 0 && ~isempty(tok); v = strtrim(tok{1}); end
+	end
+	if isempty(v)
+		error('makeHeader:noApiVersion', ['Cannot determine the EDF API version. ' ...
+			'Set the EDFAPI_VERSION environment variable to the string returned by ' ...
+			'edf_get_version(), e.g. "5.1.607.0 Linux   standalone Jul 15 2026".']);
+	end
+	fprintf('EDF API version: %s\n', v);

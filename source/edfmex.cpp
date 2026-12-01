@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <iostream>
 #include <string>
+#include <cstring>   //> strcmp/memcpy used by the generated edf2mex.h
 #include "edfmex.h"
 #include "edf2mex.h"
 
@@ -92,10 +93,14 @@ void mexFunction(int nlhs, mxArray *plhs[], int nrhs, const mxArray *prhs[])
     int MaxRec = 0;
     int Offset = 0;
     
-	char FileName[200];
+	//> size the name buffer to the input: a fixed size buffer overflowed
+	//> the stack for long paths and aborted MATLAB instead of erroring
+	mwSize nameLen = mxGetNumberOfElements(prhs[0]) + 1;
+	std::vector<char> nameBuf(nameLen);
+	char * FileName = nameBuf.data();
 
 	int chk;
-	chk = mxGetString(prhs[0], FileName, mxGetNumberOfElements(prhs[0])+1);
+	chk = mxGetString(prhs[0], FileName, nameLen);
 	if (chk == 1) mexErrMsgTxt("Not a valid string");
 	
     const mxArray * load_samples;

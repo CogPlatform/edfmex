@@ -1,2 +1,3 @@
 # edfmex
-A mex file to load edf files into a Matlab struct
+
+A mex file to load edf files into a Matlab struct. this version is patched to deal with a filename ~100 length bug...

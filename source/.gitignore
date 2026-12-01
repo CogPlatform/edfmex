@@ -1,0 +1,3 @@
+# build artefacts from buildEdfmex.m — regenerated from the SDK headers
+headers/
+edf2mex.h
